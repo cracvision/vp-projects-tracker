@@ -1,4 +1,5 @@
 import { useEffect, useState } from "react";
+import { Alert, AlertDescription } from "@/components/ui/alert";
 import { Button } from "@/components/ui/button";
 import {
   Dialog, DialogContent, DialogDescription, DialogFooter, DialogHeader, DialogTitle,
@@ -7,9 +8,9 @@ import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
 import { Textarea } from "@/components/ui/textarea";
 import { useToast } from "@/hooks/use-toast";
-import { type HourEntry, useHourEntries, useSaveHourEntry } from "@/hooks/useHourEntries";
+import { type HourEntry, useHourBilling, useHourEntries, useSaveHourEntry } from "@/hooks/useHourEntries";
 import {
-  type HourEntryErrors, NOTES_MAX, formatDate, formatDayLong, formatHours, hoursErrorMessage,
+  type HourEntryErrors, NOTES_MAX, computeHourBilling, formatDate, formatDayLong, formatHours, hoursErrorMessage,
   isValidYmd, todayYmd, validateHourEntry,
 } from "@/lib/hours";
 
@@ -27,6 +28,7 @@ export default function HourEntryDialog({ open, onOpenChange, projectId, project
   const { toast } = useToast();
   const save = useSaveHourEntry(projectId);
   const entriesQuery = useHourEntries(projectId, open);
+  const billingQuery = useHourBilling(projectId, open);
   /** Entrada en edición: la recibida, o la existente de la fecha elegida (una por proyecto y fecha). */
   const [editing, setEditing] = useState<HourEntry | null>(null);
   const [changelogs, setChangelogs] = useState("");
@@ -61,6 +63,11 @@ export default function HourEntryDialog({ open, onOpenChange, projectId, project
     toast({ title: "Entrada existente", description: "Ya existe una entrada para esta fecha; la estás editando." });
   }, [open, editing, workDate, entriesQuery.data, toast]);
 
+  const dateBilling = workDate
+    ? computeHourBilling([{ work_date: workDate, hours: Number(hours) || 0 }], billingQuery.data ?? []).entries[0]
+    : undefined;
+  const billedInvoiceList = dateBilling?.invoiceNumbers.join(", ") ?? "";
+
   const handleSubmit = async (e: React.FormEvent) => {
     e.preventDefault();
     const result = validateHourEntry({ workDate, hours, notes, changelogs }, todayYmd());
@@ -89,6 +96,15 @@ export default function HourEntryDialog({ open, onOpenChange, projectId, project
           <DialogTitle>{editing ? "Editar horas" : "Entrar Horas"}</DialogTitle>
           {projectName && <DialogDescription>{projectName}</DialogDescription>}
         </DialogHeader>
+
+        {dateBilling && dateBilling.billedHours > 0 && (
+          <Alert>
+            <AlertDescription>
+              Este día ya está en {dateBilling.invoiceNumbers.length === 1 ? "la factura" : "las facturas"}{" "}
+              {billedInvoiceList}. Cambiar las horas aquí no cambia {dateBilling.invoiceNumbers.length === 1 ? "la factura" : "las facturas"}.
+            </AlertDescription>
+          </Alert>
+        )}
 
         <form noValidate onSubmit={handleSubmit} className="space-y-4">
           <div className="space-y-2">

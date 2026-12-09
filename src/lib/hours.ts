@@ -118,6 +118,70 @@ export function sumHours(values: number[]): number {
   return values.reduce((acc, h) => acc + Math.round(Number(h) * 100), 0) / 100;
 }
 
+export type HourBillingStatus = "cobrada" | "parcial" | "no_cobrada";
+export interface HourBillingEntryInput {
+  work_date: string;
+  hours: number;
+}
+export interface BilledHourRow {
+  date_iso: string;
+  hours: number;
+  invoice_number: number | null;
+}
+export interface HourBilling {
+  status: HourBillingStatus;
+  billedHours: number;
+  unbilledHours: number;
+  invoiceNumbers: string[];
+}
+export interface HourBillingResult {
+  /** Un resultado por entrada, en el mismo orden recibido. */
+  entries: HourBilling[];
+  totals: { cobradas: number; noCobradas: number };
+}
+
+/** Cruza Horas con las filas facturadas de Trabajo Diario, comparando y sumando en centésimas. */
+export function computeHourBilling(
+  entries: HourBillingEntryInput[],
+  billedRows: BilledHourRow[],
+): HourBillingResult {
+  const rowsByDate = new Map<string, BilledHourRow[]>();
+  for (const row of billedRows) {
+    const rows = rowsByDate.get(row.date_iso) ?? [];
+    rows.push(row);
+    rowsByDate.set(row.date_iso, rows);
+  }
+
+  let billedTotalCents = 0;
+  let unbilledTotalCents = 0;
+  const result = entries.map((entry): HourBilling => {
+    const rows = rowsByDate.get(entry.work_date) ?? [];
+    const hoursCents = Math.round(Number(entry.hours) * 100);
+    const billedCents = rows.reduce((sum, row) => sum + Math.round(Number(row.hours) * 100), 0);
+    const unbilledCents = Math.max(0, hoursCents - billedCents);
+    const coveredCents = Math.min(hoursCents, Math.max(0, billedCents));
+    const invoiceNumbers = [...new Set(
+      rows.map((row) => row.invoice_number).filter((n): n is number => typeof n === "number" && Number.isFinite(n)),
+    )]
+      .sort((a, b) => a - b)
+      .map((n) => `#${String(n).padStart(4, "0")}`);
+
+    billedTotalCents += coveredCents;
+    unbilledTotalCents += unbilledCents;
+    return {
+      status: billedCents >= hoursCents ? "cobrada" : billedCents > 0 ? "parcial" : "no_cobrada",
+      billedHours: billedCents / 100,
+      unbilledHours: unbilledCents / 100,
+      invoiceNumbers,
+    };
+  });
+
+  return {
+    entries: result,
+    totals: { cobradas: billedTotalCents / 100, noCobradas: unbilledTotalCents / 100 },
+  };
+}
+
 const hoursFormat = new Intl.NumberFormat("en-US", { minimumFractionDigits: 1, maximumFractionDigits: 2 });
 /** 8 → "8.0", 8.25 → "8.25", 1864.5 → "1,864.5" */
 export function formatHours(n: number): string {

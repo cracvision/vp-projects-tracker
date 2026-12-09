@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vitest";
 import {
-  formatDate, formatDayLong, formatHours, formatWeekday, hoursErrorMessage, isValidYmd,
+  computeHourBilling, formatDate, formatDayLong, formatHours, formatWeekday, hoursErrorMessage, isValidYmd,
   parseHours, sumHours, todayYmd, validateHourEntry, validateWorkDate,
 } from "./hours";
 
@@ -134,5 +134,82 @@ describe("parseChangelogRefs", () => {
     const { parseChangelogRefs } = await import("./hours");
     expect(parseChangelogRefs(Array.from({ length: 11 }, (_, i) => `f${i}`).join("\n")).ok).toBe(false);
     expect(parseChangelogRefs("x".repeat(256)).ok).toBe(false);
+  });
+});
+
+describe("computeHourBilling", () => {
+  it("marca cobrada un día cuyas horas facturadas son exactas", () => {
+    const result = computeHourBilling(
+      [{ work_date: "2026-12-01", hours: 8 }],
+      [{ date_iso: "2026-12-01", hours: 8, invoice_number: 9 }],
+    );
+    expect(result.entries[0]).toEqual({
+      status: "cobrada", billedHours: 8, unbilledHours: 0, invoiceNumbers: ["#0009"],
+    });
+    expect(result.totals).toEqual({ cobradas: 8, noCobradas: 0 });
+  });
+
+  it("marca parcial y calcula las horas que faltan por cobrar", () => {
+    const result = computeHourBilling(
+      [{ work_date: "2026-12-01", hours: 8 }],
+      [{ date_iso: "2026-12-01", hours: 3.5, invoice_number: 9 }],
+    );
+    expect(result.entries[0]).toEqual({
+      status: "parcial", billedHours: 3.5, unbilledHours: 4.5, invoiceNumbers: ["#0009"],
+    });
+    expect(result.totals).toEqual({ cobradas: 3.5, noCobradas: 4.5 });
+  });
+
+  it("marca no cobrada una fecha sin filas facturadas", () => {
+    const result = computeHourBilling([{ work_date: "2026-12-01", hours: 8 }], []);
+    expect(result.entries[0]).toEqual({
+      status: "no_cobrada", billedHours: 0, unbilledHours: 8, invoiceNumbers: [],
+    });
+    expect(result.totals).toEqual({ cobradas: 0, noCobradas: 8 });
+  });
+
+  it("suma varias entradas de Trabajo Diario del mismo día", () => {
+    const result = computeHourBilling(
+      [{ work_date: "2026-12-01", hours: 8 }],
+      [
+        { date_iso: "2026-12-01", hours: 2.5, invoice_number: 9 },
+        { date_iso: "2026-12-01", hours: 5.5, invoice_number: 9 },
+      ],
+    );
+    expect(result.entries[0].status).toBe("cobrada");
+    expect(result.entries[0].billedHours).toBe(8);
+  });
+
+  it("ignora filas facturadas de otras fechas", () => {
+    const result = computeHourBilling(
+      [{ work_date: "2026-12-01", hours: 8 }],
+      [{ date_iso: "2026-12-02", hours: 8, invoice_number: 9 }],
+    );
+    expect(result.entries[0].status).toBe("no_cobrada");
+    expect(result.entries[0].invoiceNumbers).toEqual([]);
+  });
+
+  it("compara 0.1 + 0.2 en centésimas", () => {
+    const result = computeHourBilling(
+      [{ work_date: "2026-12-01", hours: 0.3 }],
+      [
+        { date_iso: "2026-12-01", hours: 0.1, invoice_number: 9 },
+        { date_iso: "2026-12-01", hours: 0.2, invoice_number: 9 },
+      ],
+    );
+    expect(result.entries[0].status).toBe("cobrada");
+    expect(result.totals).toEqual({ cobradas: 0.3, noCobradas: 0 });
+  });
+
+  it("devuelve números de factura distintos, ordenados y con cuatro dígitos", () => {
+    const result = computeHourBilling(
+      [{ work_date: "2026-12-01", hours: 3 }],
+      [
+        { date_iso: "2026-12-01", hours: 1, invoice_number: 12 },
+        { date_iso: "2026-12-01", hours: 1, invoice_number: 9 },
+        { date_iso: "2026-12-01", hours: 1, invoice_number: 12 },
+      ],
+    );
+    expect(result.entries[0].invoiceNumbers).toEqual(["#0009", "#0012"]);
   });
 });

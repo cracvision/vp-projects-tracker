@@ -4,7 +4,7 @@ import { Card, CardContent, CardHeader, CardTitle } from "@/components/ui/card";
 import { Button } from "@/components/ui/button";
 import { Badge } from "@/components/ui/badge";
 import { Progress } from "@/components/ui/progress";
-import { Calendar, Clock, DollarSign, TrendingUp, Trash2 } from "lucide-react";
+import { Calendar, CircleDollarSign, Clock, DollarSign, TrendingUp, Trash2 } from "lucide-react";
 import { supabase } from "@/integrations/supabase/client";
 import { format } from "date-fns";
 import { es } from "date-fns/locale";
@@ -12,6 +12,8 @@ import {
   AlertDialog, AlertDialogAction, AlertDialogCancel, AlertDialogContent,
   AlertDialogDescription, AlertDialogFooter, AlertDialogHeader, AlertDialogTitle, AlertDialogTrigger,
 } from "@/components/ui/alert-dialog";
+import { fetchBilledHourRows } from "@/hooks/useHourEntries";
+import { computeHourBilling } from "@/lib/hours";
 
 interface ProjectCardProps {
   project: {
@@ -24,12 +26,15 @@ interface ProjectCardProps {
   onProjectUpdated: () => void;
 }
 
+const amountFormat = new Intl.NumberFormat("en-US", { maximumFractionDigits: 0 });
+
 const ProjectCard = ({ project, onProjectUpdated }: ProjectCardProps) => {
   const navigate = useNavigate();
   const [metrics, setMetrics] = useState({
     totalHours: 0,
     budgetUsed: 0,
     progress: 0,
+    unbilledHours: null as number | null,
   });
 
   useEffect(() => {
@@ -49,13 +54,27 @@ const ProjectCard = ({ project, onProjectUpdated }: ProjectCardProps) => {
         const totalEstimated = tasks.reduce((sum, task) => sum + (task.estimated_hours_max || 0), 0);
         const progress = totalEstimated > 0 ? Math.min(100, Math.round((totalActual / totalEstimated) * 100)) : 0;
 
-        setMetrics({
+        setMetrics((current) => ({
+          ...current,
           totalHours: totalActual,
           budgetUsed: totalActual * project.hourly_rate,
           progress,
-        });
+        }));
       }
+
+      const { data: hourEntries, error: hoursError } = await supabase
+        .from("hour_entries")
+        .select("work_date, hours")
+        .eq("project_id", project.id);
+      if (hoursError) throw hoursError;
+      const billedRows = await fetchBilledHourRows(project.id);
+      const billing = computeHourBilling(
+        (hourEntries ?? []).map((entry) => ({ work_date: entry.work_date, hours: Number(entry.hours) })),
+        billedRows,
+      );
+      setMetrics((current) => ({ ...current, unbilledHours: billing.totals.noCobradas }));
     } catch (error) {
+      setMetrics((current) => ({ ...current, unbilledHours: null }));
       if (import.meta.env.DEV) {
         console.error("Error fetching metrics:", error);
       }
@@ -130,6 +149,20 @@ const ProjectCard = ({ project, onProjectUpdated }: ProjectCardProps) => {
               <p className="text-muted-foreground text-xs">Costo del trabajo realizado</p>
               <p className="font-semibold">${metrics.budgetUsed.toFixed(0)}</p>
             </div>
+          </div>
+        </div>
+
+        <div className="flex items-center gap-2 text-sm pt-2 border-t">
+          <CircleDollarSign className="h-4 w-4 text-primary" />
+          <div>
+            <p className="text-muted-foreground text-xs">Horas no cobradas</p>
+            <p className={`font-semibold ${metrics.unbilledHours !== null && metrics.unbilledHours > 0 ? "text-warning" : ""}`}>
+              {metrics.unbilledHours === null
+                ? "—"
+                : metrics.unbilledHours > 0
+                  ? `${metrics.unbilledHours.toFixed(1)}h · $${amountFormat.format(metrics.unbilledHours * project.hourly_rate)}`
+                  : "0.0h"}
+            </p>
           </div>
         </div>
         

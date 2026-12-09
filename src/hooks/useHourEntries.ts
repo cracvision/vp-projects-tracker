@@ -1,10 +1,10 @@
 /**
  * HOURS-001 — Datos de hour_entries con TanStack Query.
- * Solo lee y escribe la tabla nueva hour_entries (RLS por auth.uid()).
+ * Escribe solo hour_entries; lee daily_entries/invoices para saber qué horas ya se cobraron.
  */
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { supabase } from "@/integrations/supabase/client";
-import type { HourEntryValues } from "@/lib/hours";
+import type { BilledHourRow, HourEntryValues } from "@/lib/hours";
 
 export interface HourEntry {
   id: string;
@@ -17,6 +17,42 @@ export interface HourEntry {
 }
 
 export const hourEntriesKey = (projectId: string) => ["hour_entries", projectId] as const;
+export const hourBillingKey = (projectId: string) => ["hour-billing", projectId] as const;
+
+/** Filas de Trabajo Diario ya incluidas en una factura, paginadas para no cortar proyectos grandes. */
+export async function fetchBilledHourRows(projectId: string): Promise<BilledHourRow[]> {
+  const pageSize = 1000;
+  const rows: BilledHourRow[] = [];
+  for (let from = 0; ; from += pageSize) {
+    const { data, error } = await supabase
+      .from("daily_entries")
+      .select("date_iso, hours, invoice_id, invoices(invoice_number)")
+      .eq("project_id", projectId)
+      .not("invoice_id", "is", null)
+      .order("date_iso", { ascending: true })
+      .order("id", { ascending: true })
+      .range(from, from + pageSize - 1);
+    if (error) throw error;
+    for (const row of data ?? []) {
+      const invoice = Array.isArray(row.invoices) ? row.invoices[0] : row.invoices;
+      rows.push({
+        date_iso: row.date_iso,
+        hours: Number(row.hours),
+        invoice_number: invoice?.invoice_number ?? null,
+      });
+    }
+    if (!data || data.length < pageSize) return rows;
+  }
+}
+
+/** Datos de facturación por fecha para cruzarlos con las entradas de Horas. */
+export function useHourBilling(projectId: string | undefined, enabled = true) {
+  return useQuery({
+    queryKey: hourBillingKey(projectId ?? ""),
+    enabled: enabled && !!projectId,
+    queryFn: () => fetchBilledHourRows(projectId!),
+  });
+}
 
 /** Todas las entradas del proyecto, de la más reciente a la más antigua. */
 export function useHourEntries(projectId: string | undefined, enabled = true) {
@@ -50,7 +86,10 @@ export function useSaveHourEntry(projectId: string) {
         if (error) throw error;
       }
     },
-    onSettled: () => queryClient.invalidateQueries({ queryKey: hourEntriesKey(projectId) }),
+    onSettled: () => {
+      queryClient.invalidateQueries({ queryKey: hourEntriesKey(projectId) });
+      queryClient.invalidateQueries({ queryKey: hourBillingKey(projectId) });
+    },
   });
 }
 
@@ -63,6 +102,9 @@ export function useDeleteHourEntry(projectId: string) {
       if (error) throw error;
       if (!data?.length) throw new Error("NOT_FOUND");
     },
-    onSettled: () => queryClient.invalidateQueries({ queryKey: hourEntriesKey(projectId) }),
+    onSettled: () => {
+      queryClient.invalidateQueries({ queryKey: hourEntriesKey(projectId) });
+      queryClient.invalidateQueries({ queryKey: hourBillingKey(projectId) });
+    },
   });
 }
