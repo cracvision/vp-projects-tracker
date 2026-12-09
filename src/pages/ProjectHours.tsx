@@ -18,7 +18,7 @@ import {
 import { ToggleGroup, ToggleGroupItem } from "@/components/ui/toggle-group";
 import { useToast } from "@/hooks/use-toast";
 import { type HourEntry, useDeleteHourEntry, useHourBilling, useHourEntries } from "@/hooks/useHourEntries";
-import { computeHourBilling, formatDate, formatHours, formatWeekday, hoursErrorMessage, sumHours } from "@/lib/hours";
+import { computeHourBilling, formatDate, formatHours, formatWeekday, hoursErrorMessage, isHourEntryLocked, sumHours } from "@/lib/hours";
 
 type BillingFilter = "todas" | "no-cobradas" | "cobradas";
 
@@ -78,6 +78,10 @@ export default function ProjectHours() {
   };
 
   const handleDelete = async (entry: HourEntry) => {
+    if (isHourEntryLocked(billingByEntryId.get(entry.id))) {
+      toast({ title: "Entrada bloqueada", description: "Este día ya está facturado y no se puede borrar." });
+      return;
+    }
     try {
       await remove.mutateAsync(entry.id);
       toast({ title: "Entrada borrada", description: `${formatHours(entry.hours)} h · ${formatDate(entry.work_date)}` });
@@ -181,8 +185,10 @@ export default function ProjectHours() {
                           if (!entryBilling) return null;
                           const isBilled = entryBilling.status === "cobrada";
                           const isPartial = entryBilling.status === "parcial";
+                          const isLocked = isHourEntryLocked(entryBilling);
                           const struck = isBilled ? "line-through text-muted-foreground" : "";
                           const invoiceList = entryBilling.invoiceNumbers.join(", ");
+                          const lockTitle = `Bloqueada: este día ya está en ${entryBilling.invoiceNumbers.length === 1 ? "la factura" : "las facturas"} ${invoiceList}`;
                           return (
                             <TableRow key={e.id}>
                               <TableCell className={`whitespace-nowrap text-sm align-top ${struck}`}>
@@ -229,47 +235,52 @@ export default function ProjectHours() {
                               </TableCell>
                               <TableCell className="align-top">
                                 <div className="flex items-center gap-1">
-                                  <Button
-                                    variant="ghost"
-                                    size="icon"
-                                    onClick={() => setDialog({ open: true, entry: e })}
-                                    aria-label="Editar entrada"
-                                    title="Editar"
-                                  >
-                                    <Pencil className="h-4 w-4" />
-                                  </Button>
-                                  <AlertDialog>
-                                    <AlertDialogTrigger asChild>
-                                      <Button variant="ghost" size="icon" aria-label="Borrar entrada" title="Borrar">
-                                        <Trash2 className="h-4 w-4 text-destructive" />
-                                      </Button>
-                                    </AlertDialogTrigger>
-                                    <AlertDialogContent>
-                                      <AlertDialogHeader>
-                                        <AlertDialogTitle>¿Borrar esta entrada?</AlertDialogTitle>
-                                        <AlertDialogDescription>
-                                          Se borrarán {formatHours(e.hours)} h del {formatWeekday(e.work_date)}{" "}
-                                          {formatDate(e.work_date)}. Esta acción no se puede deshacer.
-                                          {!isBilled && !isPartial ? null : (
-                                            <>
-                                              {" "}
-                                              Este día ya está en {entryBilling.invoiceNumbers.length === 1 ? "la factura" : "las facturas"}{" "}
-                                              {invoiceList}; borrarlo aquí no cambia {entryBilling.invoiceNumbers.length === 1 ? "la factura" : "las facturas"}.
-                                            </>
-                                          )}
-                                        </AlertDialogDescription>
-                                      </AlertDialogHeader>
-                                      <AlertDialogFooter>
-                                        <AlertDialogCancel>Cancelar</AlertDialogCancel>
-                                        <AlertDialogAction
-                                          className="bg-destructive text-destructive-foreground hover:bg-destructive/90"
-                                          onClick={() => handleDelete(e)}
-                                        >
-                                          Borrar
-                                        </AlertDialogAction>
-                                      </AlertDialogFooter>
-                                    </AlertDialogContent>
-                                  </AlertDialog>
+                                  <span className="inline-flex" title={isLocked ? lockTitle : undefined}>
+                                    <Button
+                                      variant="ghost"
+                                      size="icon"
+                                      onClick={() => setDialog({ open: true, entry: e })}
+                                      aria-label="Editar entrada"
+                                      title="Editar"
+                                      disabled={isLocked}
+                                    >
+                                      <Pencil className="h-4 w-4" />
+                                    </Button>
+                                  </span>
+                                  <span className="inline-flex" title={isLocked ? lockTitle : undefined}>
+                                    <AlertDialog>
+                                      <AlertDialogTrigger asChild>
+                                        <Button variant="ghost" size="icon" aria-label="Borrar entrada" title="Borrar" disabled={isLocked}>
+                                          <Trash2 className="h-4 w-4 text-destructive" />
+                                        </Button>
+                                      </AlertDialogTrigger>
+                                      <AlertDialogContent>
+                                        <AlertDialogHeader>
+                                          <AlertDialogTitle>¿Borrar esta entrada?</AlertDialogTitle>
+                                          <AlertDialogDescription>
+                                            Se borrarán {formatHours(e.hours)} h del {formatWeekday(e.work_date)}{" "}
+                                            {formatDate(e.work_date)}. Esta acción no se puede deshacer.
+                                            {!isBilled && !isPartial ? null : (
+                                              <>
+                                                {" "}
+                                                Este día ya está en {entryBilling.invoiceNumbers.length === 1 ? "la factura" : "las facturas"}{" "}
+                                                {invoiceList}; borrarlo aquí no cambia {entryBilling.invoiceNumbers.length === 1 ? "la factura" : "las facturas"}.
+                                              </>
+                                            )}
+                                          </AlertDialogDescription>
+                                        </AlertDialogHeader>
+                                        <AlertDialogFooter>
+                                          <AlertDialogCancel>Cancelar</AlertDialogCancel>
+                                          <AlertDialogAction
+                                            className="bg-destructive text-destructive-foreground hover:bg-destructive/90"
+                                            onClick={() => handleDelete(e)}
+                                          >
+                                            Borrar
+                                          </AlertDialogAction>
+                                        </AlertDialogFooter>
+                                      </AlertDialogContent>
+                                    </AlertDialog>
+                                  </span>
                                 </div>
                               </TableCell>
                             </TableRow>

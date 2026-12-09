@@ -11,7 +11,7 @@ import { useToast } from "@/hooks/use-toast";
 import { type HourEntry, useHourBilling, useHourEntries, useSaveHourEntry } from "@/hooks/useHourEntries";
 import {
   type HourEntryErrors, NOTES_MAX, computeHourBilling, formatDate, formatDayLong, formatHours, hoursErrorMessage,
-  isValidYmd, todayYmd, validateHourEntry,
+  isHourEntryLocked, isValidYmd, todayYmd, validateHourEntry,
 } from "@/lib/hours";
 
 interface Props {
@@ -67,9 +67,18 @@ export default function HourEntryDialog({ open, onOpenChange, projectId, project
     ? computeHourBilling([{ work_date: workDate, hours: Number(hours) || 0 }], billingQuery.data ?? []).entries[0]
     : undefined;
   const billedInvoiceList = dateBilling?.invoiceNumbers.join(", ") ?? "";
+  const editingBilling = editing
+    ? computeHourBilling([{ work_date: editing.work_date, hours: editing.hours }], billingQuery.data ?? []).entries[0]
+    : undefined;
+  const editingLocked = isHourEntryLocked(editingBilling);
+  const editingInvoiceList = editingBilling?.invoiceNumbers.join(", ") ?? "";
 
   const handleSubmit = async (e: React.FormEvent) => {
     e.preventDefault();
+    if (editingLocked) {
+      toast({ title: "Entrada bloqueada", description: "Este día ya está facturado y no se puede editar." });
+      return;
+    }
     const result = validateHourEntry({ workDate, hours, notes, changelogs }, todayYmd());
     if (result.ok === false) {
       setErrors(result.errors);
@@ -97,14 +106,21 @@ export default function HourEntryDialog({ open, onOpenChange, projectId, project
           {projectName && <DialogDescription>{projectName}</DialogDescription>}
         </DialogHeader>
 
-        {dateBilling && dateBilling.billedHours > 0 && (
+        {editingLocked && editingBilling ? (
+          <Alert>
+            <AlertDescription>
+              Este día ya está en {editingBilling.invoiceNumbers.length === 1 ? "la factura" : "las facturas"}{" "}
+              {editingInvoiceList} y no se puede editar.
+            </AlertDescription>
+          </Alert>
+        ) : dateBilling && dateBilling.billedHours > 0 ? (
           <Alert>
             <AlertDescription>
               Este día ya está en {dateBilling.invoiceNumbers.length === 1 ? "la factura" : "las facturas"}{" "}
               {billedInvoiceList}. Cambiar las horas aquí no cambia {dateBilling.invoiceNumbers.length === 1 ? "la factura" : "las facturas"}.
             </AlertDescription>
           </Alert>
-        )}
+        ) : null}
 
         <form noValidate onSubmit={handleSubmit} className="space-y-4">
           <div className="space-y-2">
@@ -132,6 +148,7 @@ export default function HourEntryDialog({ open, onOpenChange, projectId, project
               placeholder="8.5"
               value={hours}
               onChange={(e) => setHours(e.target.value)}
+              disabled={editingLocked}
               aria-invalid={!!errors.hours}
               autoFocus
             />
@@ -144,6 +161,7 @@ export default function HourEntryDialog({ open, onOpenChange, projectId, project
               id="hour-entry-changelogs"
               value={changelogs}
               onChange={(e) => setChangelogs(e.target.value)}
+              disabled={editingLocked}
               rows={3}
               placeholder="Opcional"
               className="font-mono text-sm"
@@ -159,6 +177,7 @@ export default function HourEntryDialog({ open, onOpenChange, projectId, project
               id="hour-entry-notes"
               value={notes}
               onChange={(e) => setNotes(e.target.value)}
+              disabled={editingLocked}
               maxLength={NOTES_MAX}
               rows={3}
               placeholder="Opcional"
@@ -169,7 +188,7 @@ export default function HourEntryDialog({ open, onOpenChange, projectId, project
             <Button type="button" variant="outline" onClick={() => onOpenChange(false)} disabled={save.isPending}>
               Cancelar
             </Button>
-            <Button type="submit" disabled={save.isPending}>
+            <Button type="submit" disabled={save.isPending || editingLocked}>
               {save.isPending ? "Guardando..." : "Guardar"}
             </Button>
           </DialogFooter>

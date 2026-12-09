@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vitest";
 import {
-  computeHourBilling, formatDate, formatDayLong, formatHours, formatWeekday, hoursErrorMessage, isValidYmd,
+  computeHourBilling, formatDate, formatDayLong, formatHours, formatWeekday, hoursErrorMessage, isHourEntryLocked, isValidYmd,
   parseHours, sumHours, todayYmd, validateHourEntry, validateWorkDate,
 } from "./hours";
 
@@ -211,5 +211,15 @@ describe("computeHourBilling", () => {
       ],
     );
     expect(result.entries[0].invoiceNumbers).toEqual(["#0009", "#0012"]);
+  });
+});
+
+describe("isHourEntryLocked", () => {
+  it("bloquea cobradas y parciales, pero no entradas sin facturar o sin datos", () => {
+    const base = { billedHours: 0, unbilledHours: 8, invoiceNumbers: [] };
+    expect(isHourEntryLocked({ ...base, status: "cobrada" })).toBe(true);
+    expect(isHourEntryLocked({ ...base, status: "parcial" })).toBe(true);
+    expect(isHourEntryLocked({ ...base, status: "no_cobrada" })).toBe(false);
+    expect(isHourEntryLocked(undefined)).toBe(false);
   });
 });

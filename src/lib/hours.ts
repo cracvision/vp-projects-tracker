@@ -182,6 +182,11 @@ export function computeHourBilling(
   };
 }
 
+/** Una entrada con cualquier hora facturada no se puede editar ni borrar desde Horas. */
+export function isHourEntryLocked(billing: HourBilling | null | undefined): boolean {
+  return billing?.status === "cobrada" || billing?.status === "parcial";
+}
+
 const hoursFormat = new Intl.NumberFormat("en-US", { minimumFractionDigits: 1, maximumFractionDigits: 2 });
 /** 8 → "8.0", 8.25 → "8.25", 1864.5 → "1,864.5" */
 export function formatHours(n: number): string {
