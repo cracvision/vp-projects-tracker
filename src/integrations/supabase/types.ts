@@ -27,6 +27,7 @@ export type Database = {
           project_id: string
           task_id: string | null
         }
+        ComputedFields: never
         Insert: {
           author_uid: string
           created_at?: string | null
@@ -87,6 +88,7 @@ export type Database = {
           updated_at: string
           work_date: string
         }
+        ComputedFields: never
         Insert: {
           changelog_refs?: string[]
           created_at?: string
@@ -125,6 +127,7 @@ export type Database = {
           owner_uid: string
           updated_at: string
         }
+        ComputedFields: never
         Insert: {
           last_number?: number
           owner_uid: string
@@ -150,6 +153,7 @@ export type Database = {
           rate: number
           task_name: string | null
         }
+        ComputedFields: never
         Insert: {
           amount: number
           created_at?: string
@@ -210,6 +214,7 @@ export type Database = {
           total_amount: number
           updated_at: string
         }
+        ComputedFields: never
         Insert: {
           adjusted_total?: number | null
           created_at?: string
@@ -271,6 +276,7 @@ export type Database = {
           payment_instructions: string | null
           updated_at: string | null
         }
+        ComputedFields: never
         Insert: {
           bank_account?: string | null
           company_address?: string | null
@@ -313,6 +319,7 @@ export type Database = {
           sow: string | null
           updated_at: string | null
         }
+        ComputedFields: never
         Insert: {
           archived?: boolean | null
           created_at?: string | null
@@ -347,6 +354,7 @@ export type Database = {
           report_type: string
           updated_at: string | null
         }
+        ComputedFields: never
         Insert: {
           content?: string | null
           created_at?: string | null
@@ -389,6 +397,7 @@ export type Database = {
           project_id: string
           updated_at: string | null
         }
+        ComputedFields: never
         Insert: {
           actual_hours?: number | null
           created_at?: string | null
